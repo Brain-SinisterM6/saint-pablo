@@ -17,4 +17,4 @@ St.Pablo is installed for your user only, in `~/.local/share/stpablo`, with the 
 | Remove the program (settings in `~/.stpablo` and code in `~/projects` are kept) | `./install.sh --uninstall` |
 | Work on St.Pablo's own code (changes apply without reinstalling) | `./install.sh --editable` |
 
-Windows, and an installer that does not need the folder, come in week 16.
+Windows: see the "Install (Windows 10 and 11)" section of the README. A Windows installer, and one that does not need the folder, come later.
