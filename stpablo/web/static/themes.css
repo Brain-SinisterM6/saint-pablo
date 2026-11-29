@@ -1,0 +1,42 @@
+/* Saint Pablo colour themes. Each sets the same tokens; pick one with <html data-theme="...">.
+   Text and accent pairs keep at least 4.5:1 contrast. */
+:root, [data-theme="midnight"] {
+  color-scheme: dark;
+  --bg: #0b0f1c; --surface: #11172a; --surface-2: #182036; --hover: #1f2944; --border: #26304a;
+  --text: #eef1f7; --muted: #9aa4bc; --placeholder: #7d88a3;
+  --accent: #f5c451; --accent-strong: #ffd56b; --on-accent: #1a1405; --accent-glow: rgba(245, 196, 81, .22);
+  --info: #4fb0d9; --ok: #4ade80; --warn: #fbbf24; --danger: #f87171; --focus: #ffd56b;
+  --scrim: rgba(2, 4, 12, .6);
+}
+[data-theme="vampire"] {
+  color-scheme: dark;
+  --bg: #120d17; --surface: #1b1422; --surface-2: #261c30; --hover: #31243e; --border: #3d2d4d;
+  --text: #f6eef9; --muted: #b8a8c9; --placeholder: #8f7fa3;
+  --accent: #ff5c8a; --accent-strong: #ff7ea3; --on-accent: #1a0610; --accent-glow: rgba(255, 92, 138, .25);
+  --info: #bd9bff; --ok: #6ee7a0; --warn: #fcd34d; --danger: #ff6b6b; --focus: #ff7ea3;
+  --scrim: rgba(8, 2, 10, .65);
+}
+[data-theme="green-light"] {
+  color-scheme: light;
+  --bg: #f3f8f4; --surface: #ffffff; --surface-2: #e7f2ea; --hover: #d9ebdf; --border: #c9dfd0;
+  --text: #0f2419; --muted: #4a6355; --placeholder: #6b8577;
+  --accent: #15803d; --accent-strong: #116b33; --on-accent: #ffffff; --accent-glow: rgba(21, 128, 61, .18);
+  --info: #0f766e; --ok: #15803d; --warn: #a16207; --danger: #b91c1c; --focus: #15803d;
+  --scrim: rgba(15, 36, 25, .35);
+}
+[data-theme="red-black"] {
+  color-scheme: dark;
+  --bg: #090909; --surface: #131313; --surface-2: #1d1d1d; --hover: #272727; --border: #2f2f2f;
+  --text: #f5f5f5; --muted: #a8a8a8; --placeholder: #7c7c7c;
+  --accent: #dc2626; --accent-strong: #ef4444; --on-accent: #ffffff; --accent-glow: rgba(220, 38, 38, .28);
+  --info: #f87171; --ok: #4ade80; --warn: #fbbf24; --danger: #ff6b6b; --focus: #ef4444;
+  --scrim: rgba(0, 0, 0, .65);
+}
+[data-theme="terminal"] {
+  color-scheme: dark;
+  --bg: #050a06; --surface: #0b140d; --surface-2: #112016; --hover: #18301f; --border: #1d3424;
+  --text: #d9f7e0; --muted: #8fb39a; --placeholder: #6a8f75;
+  --accent: #39d353; --accent-strong: #5be071; --on-accent: #04130a; --accent-glow: rgba(57, 211, 83, .22);
+  --info: #5eead4; --ok: #39d353; --warn: #facc15; --danger: #f87171; --focus: #5be071;
+  --scrim: rgba(0, 6, 2, .65);
+}

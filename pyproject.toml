@@ -1,0 +1,33 @@
+[project]
+name = "stpablo"
+version = "0.1.0"
+description = "A developer assistant built around an AI model that runs on your own computer."
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "typer>=0.12",
+    "rich>=13",
+    "pydantic>=2",
+    "httpx>=0.27",
+    "keyring>=25",
+    "anthropic>=2.14",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+stpablo = "stpablo.cli:app"
+saintpablo = "stpablo.cli:app"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["stpablo*"]
+
+[tool.setuptools.package-data]
+"stpablo.web" = ["static/*", "static/img/*"]

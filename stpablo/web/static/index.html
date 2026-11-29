@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en" class="preload">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Saint Pablo</title>
+  <script>/* apply the saved theme before the page paints */ try { const t = localStorage.getItem("stpablo-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+  <link rel="icon" type="image/png" href="/static/img/favicon-32.png">
+  <link rel="apple-touch-icon" href="/static/img/logo-192.png">
+  <link rel="stylesheet" href="/static/themes.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <!-- Icon sprite (Lucide paths, MIT) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></symbol>
+    <symbol id="i-auto" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20 2 2 0 0 0 2-2v-1a2 2 0 0 1 2-2h2a4 4 0 0 0 4-4c0-6-4.5-11-10-11Z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-panel-close" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18M8 9l3 3-3 3"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+    <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+
+  <a class="skip" href="#composer-input">Skip to message box</a>
+
+  <div class="shell" id="shell">
+    <!-- Projects sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Projects">
+      <div class="brand">
+        <img src="/static/img/logo-96.webp" width="40" height="40" alt="">
+        <div>
+          <div class="brand-name">Saint Pablo</div>
+          <div class="brand-sub" id="version">v0.1</div>
+        </div>
+        <button class="icon-btn only-narrow" data-close="sidebar" aria-label="Close projects"><svg><use href="#i-x"/></svg></button>
+      </div>
+
+      <button class="btn btn-primary btn-block" id="new-project" type="button">
+        <svg><use href="#i-plus"/></svg> New project
+      </button>
+
+      <nav class="project-groups">
+        <section>
+          <h2 class="group-title" id="projects-title"><svg><use href="#i-folder"/></svg> My projects</h2>
+          <ul class="project-list" id="project-list" aria-labelledby="projects-title"></ul>
+          <p class="empty" id="projects-empty">No projects yet. Click "New project" to keep your conversation and what Saint Pablo learns about it.</p>
+        </section>
+        <section>
+          <h2 class="group-title"><svg><use href="#i-users"/></svg> Team projects</h2>
+          <p class="empty">Projects shared with you will appear here.</p>
+        </section>
+      </nav>
+
+      <button class="btn btn-block providers-open" id="providers-open" type="button" aria-haspopup="dialog">
+        <svg><use href="#i-key"/></svg> AI providers <span class="current" id="provider-current"></span>
+      </button>
+
+      <section class="theme-picker" aria-labelledby="theme-title">
+        <h2 class="group-title" id="theme-title">
+          <button class="collapse-btn" id="theme-toggle" type="button" aria-expanded="false" aria-controls="theme-list">
+            <svg><use href="#i-palette"/></svg> Theme <span class="current" id="theme-current"></span><svg class="chev"><use href="#i-chevron"/></svg>
+          </button>
+        </h2>
+        <div class="collapse" id="theme-list"><div class="collapse-inner">
+        <div class="swatches" role="radiogroup" aria-label="Theme">
+          <button role="radio" data-theme-choice="midnight" aria-checked="true"><span class="sw" style="--a:#f5c451;--b:#0b0f1c"></span>Midnight Gold</button>
+          <button role="radio" data-theme-choice="vampire" aria-checked="false"><span class="sw" style="--a:#ff5c8a;--b:#120d17"></span>Vampire</button>
+          <button role="radio" data-theme-choice="green-light" aria-checked="false"><span class="sw" style="--a:#15803d;--b:#f3f8f4"></span>Green Light</button>
+          <button role="radio" data-theme-choice="red-black" aria-checked="false"><span class="sw" style="--a:#dc2626;--b:#090909"></span>Red and Black</button>
+          <button role="radio" data-theme-choice="terminal" aria-checked="false"><span class="sw" style="--a:#39d353;--b:#050a06"></span>Terminal Green</button>
+        </div>
+        </div></div>
+      </section>
+    </aside>
+
+    <!-- Conversation -->
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn only-narrow" data-open="sidebar" aria-label="Open projects"><svg><use href="#i-menu"/></svg></button>
+        <div class="project-title">
+          <span class="muted">Project</span>
+          <strong id="project-name">none</strong>
+          <button class="link-btn" id="project-close" type="button" hidden>Close</button>
+        </div>
+
+        <div class="mode-switch" role="radiogroup" aria-label="AI mode">
+          <button role="radio" data-mode="online" aria-checked="false" aria-label="Online"><svg><use href="#i-cloud"/></svg><span>Online</span></button>
+          <button role="radio" data-mode="offline" aria-checked="false" aria-label="Offline"><svg><use href="#i-laptop"/></svg><span>Offline</span></button>
+          <button role="radio" data-mode="auto" aria-checked="true" aria-label="Auto"><svg><use href="#i-auto"/></svg><span>Auto</span></button>
+        </div>
+
+        <button class="icon-btn env-open" id="env-open" aria-label="Show environment" aria-controls="envpanel"><svg><use href="#i-cpu"/></svg></button>
+      </header>
+
+      <div class="log" id="log" role="log" aria-live="polite" aria-relevant="additions">
+        <section class="welcome" id="welcome">
+          <img src="/static/img/logo-192.png" width="96" height="96" alt="Saint Pablo logo">
+          <h1>What would you like to build?</h1>
+          <p class="muted">Describe it in plain sentences, point Saint Pablo at a user manual, or ask it to help you run code you downloaded.</p>
+          <div class="suggestions">
+            <button class="chip" type="button">Build a mobile app that changes my wallpaper daily at 10am</button>
+            <button class="chip" type="button">Build a patient registration system using PHP and MySQL</button>
+            <button class="chip" type="button">Help me run the code in ~/Downloads/lab-results-app</button>
+          </div>
+        </section>
+      </div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <label class="prompt" for="composer-input" id="prompt-label">st.pablo &gt;</label>
+        <textarea id="composer-input" rows="1" maxlength="8000" placeholder="Describe what you want to build..." aria-describedby="composer-hint"></textarea>
+        <button class="btn btn-primary send" type="submit" aria-label="Send"><svg><use href="#i-send"/></svg></button>
+        <p class="hint" id="composer-hint">Enter to send, Shift + Enter for a new line</p>
+      </form>
+
+      <footer class="statusbar" aria-live="polite">
+        <span class="conn" id="conn"><svg><use href="#i-dot"/></svg><span>Connecting...</span></span>
+        <span id="status-text" class="mono">Saint Pablo is starting...</span>
+      </footer>
+    </main>
+
+    <!-- Environment panel -->
+    <aside class="envpanel" id="envpanel" aria-labelledby="env-title">
+      <div class="panel-head">
+        <h2 id="env-title"><svg><use href="#i-cpu"/></svg> Environment</h2>
+        <button class="icon-btn" id="env-refresh" aria-label="Scan again"><svg><use href="#i-refresh"/></svg></button>
+        <button class="icon-btn only-wide-env" id="env-hide" aria-label="Hide environment" aria-controls="envpanel"><svg><use href="#i-panel-close"/></svg></button>
+        <button class="icon-btn only-narrow-env" data-close="envpanel" aria-label="Close environment"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <p class="muted small" id="env-os">Scanning...</p>
+      <div id="env-list" class="env-list" aria-busy="true">
+        <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+      </div>
+      <p class="muted small note">Saint Pablo only looks at what is installed. It never installs languages or IDEs for you.</p>
+    </aside>
+  </div>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <dialog class="name-dialog" id="name-dialog" aria-labelledby="name-title">
+    <form method="dialog" id="name-form">
+      <h2 id="name-title">New project</h2>
+      <label for="name-input">Project name</label>
+      <input id="name-input" maxlength="60" required autocomplete="off" placeholder="e.g. Wallpaper app">
+      <p class="form-result error" id="name-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" id="name-cancel">Cancel</button>
+        <button class="btn btn-primary" type="submit" id="name-ok">Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="providers" id="providers" aria-labelledby="providers-title">
+    <header class="providers-head">
+      <h2 id="providers-title"><svg><use href="#i-key"/></svg> AI providers</h2>
+      <button class="icon-btn" type="button" id="providers-close" aria-label="Close"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <p class="muted small">Saint Pablo needs a key from an AI provider to answer. Keys are kept in your computer's password store, never in a file, and never shown again.</p>
+    <ul class="provider-list" id="provider-list" aria-live="polite"></ul>
+
+    <form class="provider-form" id="provider-form" autocomplete="off" novalidate>
+      <h3>Add a key</h3>
+      <ol class="steps">
+        <li><label for="pf-name">Choose a provider</label>
+          <select id="pf-name" name="name" required></select></li>
+        <li><span id="pf-where">Get a key</span></li>
+        <li class="only-custom"><label for="pf-url">Provider address (OpenAI-compatible, starts with https://)</label>
+          <input id="pf-url" name="url" type="url" inputmode="url" placeholder="https://api.example.com/v1"></li>
+        <li class="only-cloudflare"><label for="pf-account">Cloudflare Account ID</label>
+          <input id="pf-account" name="account" type="text" spellcheck="false" aria-describedby="pf-account-hint">
+          <p class="hint" id="pf-account-hint">On dash.cloudflare.com, Overview page, right side.</p></li>
+        <li><label for="pf-key">Paste the key</label>
+          <input id="pf-key" name="key" type="password" required spellcheck="false" autocomplete="off"></li>
+        <li><label for="pf-model">Model <span class="muted">(optional, <span id="pf-default"></span> if empty)</span></label>
+          <input id="pf-model" name="model" type="text" spellcheck="false"></li>
+      </ol>
+      <p class="form-result" id="pf-result" role="status"></p>
+      <button class="btn btn-primary btn-block" type="submit" id="pf-save">Save and test</button>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
