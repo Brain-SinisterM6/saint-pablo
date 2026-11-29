@@ -56,7 +56,7 @@ def test_offline_mode_uses_only_the_local_model():
 def test_provider_errors_become_plain_messages():
     for status, words in [(401, "refused your key"), (429, "quota"), (404, "stpablo models"), (402, "no credit")]:
         err = ai.AIError.from_status(status, "x")
-        events = run("hi", Session(mode="online", ai=FakeAI(error=err)))
+        events = run("plan an app", Session(mode="online", ai=FakeAI(error=err)))
         assert events[-2]["state"] == "error" and words in events[-2]["text"] and events[-1]["state"] == "idle", events
 
 
@@ -65,18 +65,18 @@ OFFLINE = ai.AIError("offline", "cannot reach the AI provider.")
 
 def test_online_without_connection_asks_before_switching():
     s = Session(mode="online", ai=FakeAI(error=OFFLINE))
-    events = run("hi", s)
+    events = run("plan an app", s)
     assert events[-1]["type"] == "questions" and "Switch to offline" in events[-1]["items"][0]["options"]
     assert s.mode == "online" and s.history == []   # never switches on its own (spec 5.3)
     run("Switch to offline", s)
     assert s.mode == "offline"
     s2 = Session(mode="online", ai=FakeAI(error=OFFLINE))
-    run("hi", s2); run("Stay online", s2)
+    run("plan an app", s2); run("Stay online", s2)
     assert s2.mode == "online" and s2.pending is None
 
 
 def test_auto_without_connection_continues_with_the_local_model():
-    events = run("hi", Session(mode="auto", ai=ai.Router(FakeAI(error=OFFLINE), FakeAI(words=("local",)))))
+    events = run("plan an app", Session(mode="auto", ai=ai.Router(FakeAI(error=OFFLINE), FakeAI(words=("local",)))))
     assert "not connected" in " ".join(e.get("text", "") for e in events) and events[-1]["state"] == "idle"
     assert "".join(e["text"] for e in events if e["type"] == "delta") == "local"
 
@@ -245,7 +245,7 @@ def test_a_used_up_provider_hands_the_conversation_to_the_next_saved_one(home):
     quota = ai.AIError.from_status(429)
     first, second = FakeAI(error=quota), FakeAI(words=("from", " groq"))
     s = Session(mode="online", ai=ai.Fallback([("gemini", first), ("groq", second)]))
-    events = run("hi", s)
+    events = run("plan an app", s)
     texts = [e.get("text", "") for e in events]
     assert "".join(e["text"] for e in events if e["type"] == "delta") == "from groq"
     assert any("gemini" in t and "continues with groq" in t for t in texts)
@@ -255,7 +255,7 @@ def test_a_used_up_provider_hands_the_conversation_to_the_next_saved_one(home):
     # a refused key or no connection is not hidden by a fallback; the last provider's error reaches the user
     for err in (ai.AIError.from_status(401), OFFLINE, quota):
         last = FakeAI(error=err)
-        events = run("hi", Session(mode="auto", ai=ai.Fallback([("gemini", last), ("groq", FakeAI())]) if err is not quota
+        events = run("plan an app", Session(mode="auto", ai=ai.Fallback([("gemini", last), ("groq", FakeAI())]) if err is not quota
                                    else ai.Fallback([("gemini", last)])))
         assert not any(e["type"] == "delta" for e in events)
     # from_settings: chosen provider first, other saved ones behind it; just one saved: no wrapper

@@ -95,6 +95,8 @@ def conversation_loop() -> None:
     else:
         console.print("  [bold]St.Pablo is ready. What would you like to build?[/]")
         console.print("  [dim]To keep your work between sessions, start with: new project <name>[/]\n")
+    if session.mode == "offline":
+        conversation.warm(session)   # loads the local model and its instructions while the user types
     while True:
         try:
             text = console.input(prompt(session))
@@ -395,11 +397,12 @@ def model_pull(name: Optional[str] = typer.Argument(None, help="A model from oll
         raise typer.Exit(1)
     for model in (name or local.chosen(s), local.EMBED_MODEL):
         console.print(f"  [yellow]St.Pablo is downloading {escape(model)}...[/]")
-        shown = -1
+        shown: dict[str, int] = {}   # per part: the highest tenth shown (Ollama's count can step back when it retries)
         try:
             for e in local.pull(s, model):
-                if e.get("total") and (pct := int(e.get("completed", 0) * 100 / e["total"])) // 10 != shown // 10:
-                    shown = pct
+                part = e.get("digest", "")
+                if e.get("total") and (pct := int(e.get("completed", 0) * 100 / e["total"])) // 10 > shown.get(part, -1):
+                    shown[part] = pct // 10
                     console.print(f"  {escape(e.get('status', '')[:30]):<30} {progress_line(pct)}")
         except (AIError, httpx.HTTPError) as e:
             console.print(f"  [red]St.Pablo hit a problem: {escape(getattr(e, 'message', str(e)))}[/]")

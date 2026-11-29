@@ -5,6 +5,7 @@ the list of installed models and embeddings (stpablo.core.knowledge) use Ollama'
 after a few idle minutes by itself, so it uses no memory while St.Pablo is not asking it anything."""
 import json
 import os
+import threading
 from typing import Iterator
 
 import httpx
@@ -16,6 +17,7 @@ DEFAULT_URL = "http://127.0.0.1:11434"
 # shortcut: model names age like the online defaults; `stpablo model use <name>` picks any model Ollama has.
 MODELS = [("qwen3.5:4b", 8, "about 3.4 GB"), ("phi4-mini", 8, "about 2.5 GB"), ("llama3.2:3b", 4, "about 2.0 GB")]
 EMBED_MODEL = "all-minilm"   # about 46 MB: turns text into numbers for the knowledge base's search
+KEEP_ALIVE = "30m"   # Ollama's default is 5 minutes; reloading the model and re-reading the instructions is slow
 INSTALL = "Install Ollama from https://ollama.com (Linux: curl -fsSL https://ollama.com/install.sh | sh), then run: stpablo model pull"
 
 
@@ -41,7 +43,9 @@ def chosen(s) -> str:
 
 def provider(s) -> ai.OpenAICompatible:
     """The local chat model, through the same adapter as the online providers (Ollama ignores the key)."""
-    return ai.OpenAICompatible(f"{url(s)}/v1", chosen(s), "ollama", timeout=600)
+    # Thinking off: on a laptop CPU a "thinking" model (qwen3.5) reasons silently for many minutes before answering
+    # (measured 29 Nov 2026: over 10 minutes for two sentences with thinking, about 45 seconds without).
+    return ai.OpenAICompatible(f"{url(s)}/v1", chosen(s), "ollama", timeout=600, extra={"reasoning_effort": "none", "keep_alive": KEEP_ALIVE})
 
 
 def _client(s, timeout: float = 5) -> httpx.Client:
@@ -79,8 +83,16 @@ def pull(s, name: str) -> Iterator[dict]:
                 if line.strip():
                     event = json.loads(line)
                     if "error" in event:
-                        raise ai.AIError("model", f"Ollama could not download {name}: {event['error']}")
+                        raise ai.AIError("model", _pull_error(name, event["error"]))
                     yield event
+
+
+def _pull_error(name: str, detail: str) -> str:
+    """Ollama's error in plain words; a network failure says the download can simply be run again."""
+    if any(w in detail for w in ("lookup", "dial tcp", "connection reset", "timeout", "EOF", "no such host", "TLS")):
+        return (f"the connection to the download server failed while getting {name} (a network or DNS problem). "
+                "Run stpablo model pull again: the parts already downloaded are kept.")
+    return f"Ollama could not download {name}: {detail.split(' https://')[0][:200]}"
 
 
 def embed(s, texts: list[str]) -> list[list[float]]:
@@ -89,6 +101,19 @@ def embed(s, texts: list[str]) -> list[list[float]]:
         if r.status_code != 200:
             raise ai.AIError("model", f"the embedding model is not available ({r.status_code}). Run: stpablo model pull")
         return r.json()["embeddings"]
+
+
+def warm(s, system: str) -> None:
+    """In the background: load the model and let it read St.Pablo's instructions once, so it can reuse that reading
+    (its prompt cache) when the user's message arrives. Errors are ignored: the real request will report them."""
+    def go():
+        try:
+            httpx.post(f"{url(s)}/v1/chat/completions", timeout=600, json={
+                "model": chosen(s), "max_tokens": 1, "reasoning_effort": "none", "keep_alive": KEEP_ALIVE,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}]})
+        except httpx.HTTPError:
+            pass
+    threading.Thread(target=go, daemon=True).start()
 
 
 def not_running_error() -> ai.AIError:

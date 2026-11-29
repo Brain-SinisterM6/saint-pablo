@@ -19,14 +19,17 @@ from stpablo.core.ai import AIError, AIProvider, Router
 
 MODES = ("online", "offline", "auto")
 # Plain-sentence mode switching (spec 5.3): "go offline", "switch to online", "use auto mode".
-MODE_RE = re.compile(r"^\s*(?:go|switch(?: to)?|use|set(?: mode)?(?: to)?)\s+(online|offline|auto)(?:\s+mode)?\s*$", re.I)
+MODE_RE = re.compile(r"^\s*(?:(?:go|switch|change|move|set(?: mode)?)(?: to| into)?|use|turn on)\s+(online|offline|auto)(?:\s+mode)?[.!]?\s*$", re.I)
 # The hidden end of an answer: REMEMBER: lines (saved to the project's memory) and the QUESTIONS: block (buttons).
 TAIL_RE = re.compile(r"^[ \t]*\**(?:(?i:QUESTIONS):?\**[ \t]*$|REMEMBER:)", re.M)   # REMEMBER only in capitals
 QUESTIONS_RE = re.compile(r"^[ \t]*\**QUESTIONS:?\**[ \t]*$", re.M | re.I)
 REMEMBER_LINE = re.compile(r"^[ \t]*\**REMEMBER:\**[ \t]*(.+)$", re.M)
 NEW_RE = re.compile(r"^\s*(?:new|create|start)(?: a)?(?: new)? project(?: called| named)?\s+(.+?)\s*$", re.I)
-OPEN_RE = re.compile(r"^\s*(?:open|switch to|go to)(?: the)? project\s+(.+?)\s*$", re.I)
-CLOSE_RE = re.compile(r"^\s*close(?: the)? project\s*$", re.I)
+OPEN_RE = re.compile(r"^\s*(?:open|switch to|go to)(?: the| my)? project\s+(.+?)\s*$", re.I)
+CLOSE_RE = re.compile(r"^\s*(?:close|exit|leave)(?: the| this| my)?(?: current)? project[.!]?\s*$", re.I)
+# 2. greetings and thanks are answered at once, without the AI
+GREET_RE = re.compile(r"^\s*(?:(hi|hello|hey|good (?:morning|afternoon|evening))|(bonjour|salut|bonsoir)|(thanks|thank you|thx)|(merci))"
+                      r"[\s,!.]*(?:st\.?\s*pablo|saint pablo)?[\s!.]*$", re.I)
 REMEMBER_RE = re.compile(r"^\s*remember(?: that)?[:,]?\s+(.+?)\s*$", re.I)
 QUESTION_RE = re.compile(r"^\s*\d+[.)]\s*(.+?)\s*$")
 CHOICES_RE = re.compile(r"\s*\[([^\]]*)\]")
@@ -55,6 +58,21 @@ Queue      show queue               run queued task         clear queue
 In a terminal also: stpablo undo, stpablo undo --list, stpablo undo --setup <name>,
 stpablo scan <folder>, stpablo key, stpablo models, stpablo model (the local model). Anything else is a question for the AI."""
 HISTORY = 20   # recent messages sent to the AI; older decisions reach it through the project memory
+# The project tools cost the local model about 740 more words to read per question (measured: 886 prompt tokens with
+# them, 144 without, about 4 minutes on a laptop CPU): offered only when the question is about the project's code.
+CODE_QUESTION_RE = re.compile(r"\b(?:code|file|files|folder|function|method|class|variable|bug|error|line|handler|readme|"
+                              r"database|table|tables|query|commit|commits|git|diff|changed|this project|the project|my project|"
+                              r"where is|which file|look at)\b|`[^`]+`|\b[\w-]+\.(?:py|js|html|css|json|java|cpp|h|md|db|sql|ts)\b", re.I)
+HISTORY_LOCAL = 6   # the local model reads slowly (about 3 words a second on a laptop CPU): a short conversation
+# A small model follows few rules well, and reads every word of them before answering: so few words, never changing,
+# first in the prompt (Ollama then reuses its reading of them). The question buttons and REMEMBER: lines are online only.
+LOCAL_SYSTEM = (
+    "You are St.Pablo, a developer assistant running offline on the user's computer. Answer in the user's language, "
+    "briefly: about 120 words at most unless they ask for more. Help plan software and give short code examples. "
+    "You cannot run commands, open or close projects, or change files yourself: to build something the user types "
+    "\"build a ...\", and \"help\" lists the other commands. If the request is too big for you (a large program, a "
+    "complex algorithm, security-critical code), reply with only: TOO_HARD: <the reason in a few words>."
+)
 
 SYSTEM = (
     "You are St.Pablo, a developer tool that builds software from plain sentences. "
@@ -102,15 +120,43 @@ def open_project(session: Session, p: dict | None) -> Iterator[dict]:
     yield {"type": "history", "messages": [{"role": m["role"], "text": visible(m["content"])} for m in session.history]}
 
 
-def _system(session: Session, query: str = "") -> str:
-    if not session.project:
-        return SYSTEM
-    from stpablo.core import knowledge
-    text = (f"{SYSTEM}\n\nThe open project is \"{session.project['name']}\". "
-            f"What you remember about it (decisions to respect):\n{projects.memory(session.project['slug'])}")
-    if notes := knowledge.search(session.project["slug"], query):   # older conversation and notes, online or offline
-        text += "\n\nEarlier notes that may help (older than the conversation below):\n" + "\n".join(f"- {n}" for n in notes)
+def _local(session: Session) -> bool:
+    return isinstance(session.ai, Router) and session.ai.uses_local()
+
+
+def _system(session: Session) -> str:
+    """The instructions: the short ones for the local model, the full ones online; then the project's memory."""
+    text = LOCAL_SYSTEM if _local(session) else SYSTEM
+    if session.project:
+        text += (f"\n\nThe open project is \"{session.project['name']}\". "
+                 f"What you remember about it (decisions to respect):\n{projects.memory(session.project['slug'])}")
     return text
+
+
+def _prompt(session: Session) -> list[dict]:
+    """The messages for the AI. Notes from the knowledge base change with every question: online they join the
+    instructions; for the local model they go with the newest message, so everything before it stays the same and
+    Ollama does not read it again."""
+    local = _local(session)
+    system, history = _system(session), [dict(m) for m in session.history[-(HISTORY_LOCAL if local else HISTORY):]]
+    if session.project and history:
+        from stpablo.core import knowledge
+        if notes := knowledge.search(session.project["slug"], history[-1]["content"]):
+            block = "Earlier notes that may help (older than this conversation):\n" + "\n".join(f"- {n}" for n in notes)
+            if local:
+                history[-1]["content"] += f"\n\n({block})"
+            else:
+                system += f"\n\n{block}"
+    return [{"role": "system", "content": system}, *history]
+
+
+def warm(session: Session) -> None:
+    """Load the local model and let it read the instructions now, so the first answer starts sooner (background)."""
+    if isinstance(session.ai, Router):
+        session.ai.mode = session.mode   # the mode may have just changed ("go offline")
+    if _local(session):
+        from stpablo.core import local, settings
+        local.warm(settings.load(), _system(session))
 
 
 def _project_sentence(text: str, session: Session) -> Iterator[dict] | None:
@@ -156,13 +202,14 @@ def parse_questions(text: str) -> list[dict]:
 def _ask_ai(session: Session) -> Iterator[dict]:
     """Stream the answer, holding back the hidden tail (REMEMBER: lines, QUESTIONS: block)."""
     answer, sent, cut = "", 0, None
-    system = _system(session, session.history[-1]["content"] if session.history else "")
-    if isinstance(session.ai, Router) and session.project:   # the local model may read the project's code (MCP tools)
+    messages = _prompt(session)
+    question = session.history[-1]["content"] if session.history else ""
+    if isinstance(session.ai, Router) and session.project and CODE_QUESTION_RE.search(question):   # MCP tools
         from pathlib import Path
         from stpablo.core import build
         b = build.load(session.project["slug"])
         session.ai.workspace = Path(b["folder"]) if b and Path(b["folder"]).is_dir() else None
-    for piece in session.ai.stream([{"role": "system", "content": system}, *session.history[-HISTORY:]]):
+    for piece in session.ai.stream(messages):
         answer += piece
         if cut is None and (m := TAIL_RE.search(answer)):
             cut = m.start()
@@ -215,6 +262,8 @@ def _mode_hints(session: Session) -> Iterator[dict]:
         from stpablo.core import local, settings
         if not local.running(settings.load()):   # Ollama's address is on this computer: no internet request
             yield {"type": "status", "state": "error", "text": f"{session.name} cannot reach the local model. {local.INSTALL}"}
+        else:
+            warm(session)
     elif session.mode != "offline" and (n := len(projects.queued())):
         yield {"type": "status", "state": "done", "text": f"{n} task{'s are' if n > 1 else ' is'} queued for online. Say \"run queued task\"."}
 
@@ -380,8 +429,17 @@ def _handle(text: str, session: Session) -> Iterator[dict]:
         yield from setting_up(session)
         yield {"type": "status", "state": "idle", "text": f"{session.name} is ready."}
         return
+    if m := GREET_RE.match(text):
+        reply = (f"Hello! What would you like to build? Type \"help\" to see what {session.name} can do." if m.group(1) else
+                 f"Bonjour ! Que voulez-vous créer ? Tapez \"help\" pour voir ce que {session.name} sait faire." if m.group(2) else
+                 "You're welcome." if m.group(3) else "Avec plaisir.")
+        yield {"type": "message", "text": reply}
+        yield {"type": "status", "state": "idle", "text": f"{session.name} is ready."}
+        return
     if (events := _project_sentence(text, session)) is not None:
         yield from events
+        if session.project is not None or CLOSE_RE.match(text):
+            warm(session)   # the project's memory is part of the instructions: let the local model read them now
         return
     if m := MODE_RE.match(text):
         session.mode = m.group(1).lower()

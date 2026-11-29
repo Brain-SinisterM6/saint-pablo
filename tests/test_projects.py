@@ -73,7 +73,7 @@ def test_remember_that_and_errors():
     assert "no project called" in run("open project nothing", s)[-1]["text"]
     run("close project", s)
     assert s.project is None and s.history == []
-    run("hello", s)   # without a project nothing is saved
+    run("plan an app", s)   # without a project nothing is saved
     assert projects.history("notes") == []
 
 
@@ -88,7 +88,7 @@ def test_terminal_reopens_the_last_project_and_shows_it_in_the_prompt(monkeypatc
     monkeypatch.setattr(cli.env_scan, "scan", lambda: {"tools": []})
     monkeypatch.setattr(cli.local, "router", lambda s: Router(FakeAI("Noted."), None))
     settings.save(settings.Settings(mode="online"))
-    out = CliRunner().invoke(cli.app, [], input="new project shop\nremember that [/bold] tags stay text\nhello\nexit\n").output
+    out = CliRunner().invoke(cli.app, [], input="new project shop\nremember that [/bold] tags stay text\nplan the checkout\nexit\n").output
     assert "will remember: [/bold] tags stay text" in out
     assert "st.pablo [shop] (online) >" in out
     out = CliRunner().invoke(cli.app, [], input="exit\n").output
@@ -118,12 +118,12 @@ def test_web_projects():
             while not got or got[-1].get("state") not in ("done", "error"):
                 got.append(ws.receive_json())
             assert got[0] == {"type": "project", "project": {"slug": "web-app", "name": "Web App"}}
-            ws.send_json({"text": "hello", "mode": "online"})
+            ws.send_json({"text": "plan an app", "mode": "online"})
             while ws.receive_json().get("state") != "idle":
                 pass
         assert [p["slug"] for p in c.get("/api/projects").json()] == ["web-app"]
         assert c.patch("/api/projects/web-app", json={"name": "Site"}).json()["slug"] == "site"
-        assert projects.history("site")[0]["content"] == "hello"
+        assert projects.history("site")[0]["content"] == "plan an app"
         lan = TestClient(web.app, base_url="http://192.168.1.10:8080", client=("192.168.1.50", 5000))
         assert lan.delete("/api/projects/site").status_code == 403 and projects.find("site")
         assert c.delete("/api/projects/site").status_code == 200 and not projects.find("site")

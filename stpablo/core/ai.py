@@ -63,12 +63,13 @@ def parse_sse(lines: Iterable[str]) -> Iterator[str]:
 
 
 class OpenAICompatible:
-    def __init__(self, base_url: str, model: str, key: str, timeout: float = 120, transport: httpx.BaseTransport | None = None):
-        self.url, self.model = base_url.rstrip("/"), model
+    def __init__(self, base_url: str, model: str, key: str, timeout: float = 120, transport: httpx.BaseTransport | None = None,
+                 extra: dict | None = None):
+        self.url, self.model, self.extra = base_url.rstrip("/"), model, extra or {}   # extra: provider-specific request fields
         self.client = httpx.Client(headers={"Authorization": f"Bearer {key}"}, timeout=httpx.Timeout(timeout, connect=10), transport=transport)
 
     def stream(self, messages: list[dict]) -> Iterator[str]:
-        body = {"model": self.model, "messages": messages, "stream": True}
+        body = {"model": self.model, "messages": messages, "stream": True, **self.extra}
         try:
             with self.client.stream("POST", f"{self.url}/chat/completions", json=body) as r:
                 if r.status_code != 200:
@@ -83,7 +84,7 @@ class OpenAICompatible:
     def chat(self, messages: list[dict], tools: list[dict]) -> dict:
         """One whole reply (not streamed) that may ask for tools: {"content", "tool_calls"?}."""
         try:
-            r = self.client.post(f"{self.url}/chat/completions", json={"model": self.model, "messages": messages, "tools": tools})
+            r = self.client.post(f"{self.url}/chat/completions", json={"model": self.model, "messages": messages, "tools": tools, **self.extra})
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             raise AIError("offline", "cannot reach the AI provider. Check your internet connection.") from e
         except httpx.TransportError as e:
@@ -211,6 +212,11 @@ class Router:
         if hasattr(self.online, "note"):
             self.online.note = value
 
+    def uses_local(self) -> bool:
+        """Whether the next request goes to the local model (auto mode without a key does too)."""
+        mode = self.once or self.mode
+        return mode in ("offline", "anyway") or (mode == "auto" and self.online is None)
+
     def ready(self) -> bool:
         return self.online is not None if (self.once or self.mode) == "online" else True
 
@@ -237,10 +243,10 @@ class Router:
         if check:   # the rule goes in the system message, where the small model follows it best
             messages = [dict(m) for m in messages]
             system = next((m for m in messages if m["role"] == "system"), None)
-            if system:
-                system["content"] += "\n\n" + TOO_HARD_RULE
-            else:
+            if not system:
                 messages.insert(0, {"role": "system", "content": TOO_HARD_RULE})
+            elif "TOO_HARD" not in system["content"]:   # St.Pablo's short local instructions already say it
+                system["content"] += "\n\n" + TOO_HARD_RULE
         head, decided = "", not check
         try:
             for piece in self._pieces(messages):

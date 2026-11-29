@@ -39,7 +39,7 @@ def test_too_hard_offers_three_choices_and_go_online_does_it_once():
     events = run("plan a 3D game engine", s)
     assert answer(events) == "" and s.pending == "hard?"
     assert events[-1]["items"][0]["options"] == conversation.HARD_CHOICES and "3D game engine" in events[-1]["items"][0]["text"]
-    assert ai.TOO_HARD_RULE in local.calls[0][0]["content"]   # the rule is in the system message
+    assert "TOO_HARD:" in local.calls[0][0]["content"]   # the rule is in the system message
     events = run("Go online for this task", s)
     assert answer(events) == "cloud answer" and len(online.calls) == 1
     assert s.mode == "offline" and s.ai.once is None   # only that task went online
@@ -81,14 +81,14 @@ def test_a_build_too_hard_offline_goes_online_for_the_spec():
 
 def test_answers_starting_like_the_marker_pass_through():
     s = Session(mode="offline", ai=ai.Router(None, FakeAI("T", "he answer", " is 42")))
-    assert answer(run("hi", s)) == "The answer is 42"
+    assert answer(run("plan an app", s)) == "The answer is 42"
     s = Session(mode="offline", ai=ai.Router(None, FakeAI("Tiny")))
-    assert answer(run("hi", s)) == "Tiny"
+    assert answer(run("plan an app", s)) == "Tiny"
 
 
 def test_no_key_and_no_local_model_says_both_ways():
     s = Session(mode="auto", ai=ai.Router(None, ai.OpenAICompatible("http://127.0.0.1:9/v1", "m", "k")))
-    text = texts(run("hi", s))
+    text = texts(run("plan an app", s))
     assert "stpablo key add" in text and "ollama.com" in text
 
 
@@ -123,3 +123,69 @@ def test_knowledge_base_bridges_older_decisions_into_the_prompt(monkeypatch):
     from stpablo.core import projects as p
     with p._db() as db:
         assert db.execute("SELECT COUNT(*) FROM knowledge WHERE vector IS NULL").fetchone()[0] < 30
+
+
+def test_a_failed_download_says_to_run_it_again():
+    from stpablo.core import local
+    msg = local._pull_error("qwen3.5:4b", 'Get "https://x.r2.cloudflarestorage.com/a?sig=1": dial tcp: lookup x on 127.0.0.53:53: server misbehaving')
+    assert "Run stpablo model pull again" in msg and "cloudflarestorage" not in msg
+    assert "cloudflarestorage" not in local._pull_error("m", "pull model manifest: file does not exist https://x.example")
+
+
+def test_the_local_model_never_thinks_silently():
+    import httpx
+    from stpablo.core import local
+    sent = []
+
+    def handler(request):
+        sent.append(__import__("json").loads(request.content))
+        return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n')
+    p = local.provider(settings.Settings())
+    p.client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert list(p.stream([{"role": "user", "content": "x"}])) == ["hi"]
+    assert sent[0]["reasoning_effort"] == "none"
+
+
+def test_greetings_and_commands_never_wait_for_the_model():
+    model = FakeAI("slow answer")
+    s = Session(mode="offline", ai=ai.Router(None, model))
+    assert "What would you like to build" in texts(run("hello", s)) and "Bonjour" in texts(run("Salut St.Pablo !", s))
+    assert "welcome" in texts(run("thanks", s))
+    run("new project shop", s)
+    for close in ("close the current project", "close this project", "exit the project"):
+        run("open project shop", s)
+        assert "closed the project" in texts(run(close, s)) and s.project is None
+    assert s.mode == "offline" and "auto" in texts(run("go to auto mode", s)) and s.mode == "auto"
+    assert model.calls == []   # none of these went to the AI
+
+
+def test_the_local_model_gets_a_short_stable_prompt(monkeypatch):
+    from stpablo.core import knowledge, local
+    model, online = FakeAI("ok"), FakeAI("ok")
+    s = Session(mode="offline", ai=ai.Router(online, model))
+    run("new project shop", s)
+    monkeypatch.setattr(knowledge, "search", lambda slug, q: ["[session, conversation] payments use Stripe"])
+    for i in range(5):
+        run(f"plan step {i}", s)
+    system, *history = model.calls[-1]
+    assert system["content"].startswith(conversation.LOCAL_SYSTEM) and len(system["content"]) < len(conversation.SYSTEM)
+    assert "Stripe" not in system["content"] and "Stripe" in history[-1]["content"]   # notes ride on the newest message
+    assert len(history) <= conversation.HISTORY_LOCAL and "Stripe" not in history[0]["content"]
+    assert model.calls[-2][0] == system   # the instructions do not change between messages: Ollama reuses its reading
+    s.mode = "online"
+    run("plan step 9", s)
+    assert online.calls[-1][0]["content"].startswith(conversation.SYSTEM) and "Stripe" in online.calls[-1][0]["content"]
+    warmed = []
+    monkeypatch.setattr(local, "running", lambda st: True)
+    monkeypatch.setattr(local, "warm", lambda st, system: warmed.append(system))
+    run("go offline", s)
+    assert warmed and warmed[0].startswith(conversation.LOCAL_SYSTEM)
+
+
+def test_project_tools_only_for_questions_about_the_code():
+    from stpablo.core.conversation import CODE_QUESTION_RE
+    for q in ("Which files does this project have?", "what does incrementCount do in `app.js`?", "Look at index.html",
+              "where is the bug?", "show the last commits"):
+        assert CODE_QUESTION_RE.search(q), q
+    for q in ("What is a REST API? One sentence.", "plan a todo app", "how do I learn Python?"):
+        assert not CODE_QUESTION_RE.search(q), q
