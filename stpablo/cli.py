@@ -8,13 +8,14 @@ except ImportError:
 from pathlib import Path
 from typing import Optional
 
+import httpx
 import typer
 import uvicorn
 from rich.console import Console
 from rich.markup import escape
 
 from stpablo import __version__
-from stpablo.core import conversation, env_scan, keys, projects, providers, settings
+from stpablo.core import conversation, env_scan, keys, local, projects, providers, settings
 from stpablo.core.ai import AIError
 from stpablo.core.ai import from_settings as make_ai
 from stpablo.core.conversation import MODES, Session
@@ -24,6 +25,8 @@ key_app = typer.Typer(help="Your AI provider keys (kept in the system's password
 app.add_typer(key_app, name="key")
 project_app = typer.Typer(help="Your projects: each keeps its conversation and memory.", invoke_without_command=True)
 app.add_typer(project_app, name="project")
+model_app = typer.Typer(help="The local model for offline mode (Ollama on this computer).", invoke_without_command=True)
+app.add_typer(model_app, name="model")
 NAMES = providers.NAMES
 console = Console(highlight=False)
 
@@ -78,10 +81,10 @@ def prompt(session: Session) -> str:
 def conversation_loop() -> None:
     """The launch screen (spec 3.3), then the st.pablo > prompt until the user types exit or presses Ctrl+D."""
     saved = settings.load()
-    session = Session(mode=saved.mode, ai=make_ai(saved))
+    session = Session(mode=saved.mode, ai=local.router(saved))
     reopen = projects.find(saved.project) if saved.project else None
     console.print(f"[bold yellow]{LOGO}[/]\n")
-    provider = f" ({saved.provider.capitalize()})" if session.ai and saved.provider else ""
+    provider = f" ({saved.provider.capitalize()})" if session.ai.online and saved.provider else ""
     console.print(f"  v{__version__}  |  Mode: {session.mode.capitalize()}{provider}  |  Project: {reopen['name'] if reopen else 'none'}\n")
     console.print("  St.Pablo is scanning your environment...")
     console.print(f"  {env_scan.summary(env_scan.scan())}\n")
@@ -356,6 +359,67 @@ def key_remove(provider: str):
     """Delete a saved key."""
     providers.remove(provider)
     console.print(f"  St.Pablo removed the {provider} key.")
+
+
+@model_app.callback()
+def model_status(ctx: typer.Context):
+    """Show the local model: is Ollama running, which model, is it downloaded."""
+    if ctx.invoked_subcommand:
+        return
+    s = settings.load()
+    name = local.chosen(s)
+    why = "your choice" if s.local_model else f"recommended for {local.memory_gb():.0f} GB of memory"
+    console.print(f"  Local model: [bold]{escape(name)}[/] ({why})")
+    if not local.running(s):
+        console.print(f"  [yellow]Ollama is not running at {local.url(s)}.[/] {escape(local.INSTALL)}")
+        raise typer.Exit(1)
+    have = local.installed(s)
+    for model in (name, local.EMBED_MODEL):
+        ok = model in have or f"{model}:latest" in have
+        console.print(f"  {model:<16} {'[green]downloaded[/]' if ok else '[yellow]not downloaded: stpablo model pull[/]'}")
+    others = [m for m in have if m.split(":latest")[0] not in (name, local.EMBED_MODEL)]
+    if others:
+        console.print(f"  Also in Ollama: {escape(', '.join(others))}  (choose one with: stpablo model use <name>)")
+    console.print("  Other suggestions: " + ", ".join(f"{n} ({size})" for n, _, size in local.MODELS if n != name))
+
+
+@model_app.command("pull")
+def model_pull(name: Optional[str] = typer.Argument(None, help="A model from ollama.com/library; default: the chosen one.")):
+    """Download the local model (and the small search model) with Ollama. Needs the internet once."""
+    s = settings.load()
+    if s.mode == "offline":   # spec 5.3: manual offline mode makes no internet request at all, downloads included
+        console.print("  [yellow]St.Pablo is in offline mode, so it downloads nothing. Run: stpablo mode auto[/]")
+        raise typer.Exit(1)
+    if not local.running(s):
+        console.print(f"  [red]Ollama is not running.[/] {escape(local.INSTALL.split(', then')[0])}")
+        raise typer.Exit(1)
+    for model in (name or local.chosen(s), local.EMBED_MODEL):
+        console.print(f"  [yellow]St.Pablo is downloading {escape(model)}...[/]")
+        shown = -1
+        try:
+            for e in local.pull(s, model):
+                if e.get("total") and (pct := int(e.get("completed", 0) * 100 / e["total"])) // 10 != shown // 10:
+                    shown = pct
+                    console.print(f"  {escape(e.get('status', '')[:30]):<30} {progress_line(pct)}")
+        except (AIError, httpx.HTTPError) as e:
+            console.print(f"  [red]St.Pablo hit a problem: {escape(getattr(e, 'message', str(e)))}[/]")
+            raise typer.Exit(1)
+        console.print(f"  [green]{escape(model)} is ready.[/]")
+    if name:
+        s.local_model = name
+        settings.save(s)
+    console.print("  Offline mode is ready: say \"go offline\", or run: stpablo mode offline")
+
+
+@model_app.command("use")
+def model_use(name: str = typer.Argument(..., help="An Ollama model name, e.g. llama3.2:3b")):
+    """Choose the local model St.Pablo uses offline."""
+    s = settings.load()
+    s.local_model = name.strip()
+    settings.save(s)
+    console.print(f"  St.Pablo will use {escape(s.local_model)} offline.")
+    if local.running(s) and not local.has(s, s.local_model):
+        console.print(f"  It is not downloaded yet: stpablo model pull {escape(s.local_model)}")
 
 
 @app.command()

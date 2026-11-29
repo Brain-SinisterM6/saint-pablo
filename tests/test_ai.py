@@ -9,6 +9,11 @@ from stpablo.core.conversation import Session
 from stpablo.web import app as web
 
 
+def ai_router(provider):
+    """A session's AI with only an online provider (no local model)."""
+    return ai.Router(provider, None)
+
+
 class FakeAI:
     """Stands in for a real provider: answers word by word and remembers what it was sent."""
     def __init__(self, words=("Hello", " there", "!"), error=None):
@@ -42,17 +47,17 @@ def test_without_a_key_it_says_how_to_add_one():
     assert "stpablo key add" in " ".join(e.get("text", "") for e in events)
 
 
-def test_offline_mode_is_honest_and_calls_no_provider():
-    fake = FakeAI()
-    events = run("plan a todo app", Session(mode="offline", ai=fake))
-    assert fake.calls == [] and "week 9" in " ".join(e.get("text", "") for e in events)
+def test_offline_mode_uses_only_the_local_model():
+    online, local = FakeAI(words=("cloud",)), FakeAI(words=("local",))
+    events = run("plan a todo app", Session(mode="offline", ai=ai.Router(online, local)))
+    assert online.calls == [] and "".join(e["text"] for e in events if e["type"] == "delta") == "local"
 
 
 def test_provider_errors_become_plain_messages():
     for status, words in [(401, "refused your key"), (429, "quota"), (404, "stpablo models"), (402, "no credit")]:
         err = ai.AIError.from_status(status, "x")
         events = run("hi", Session(mode="online", ai=FakeAI(error=err)))
-        assert events[-1]["state"] == "error" and words in events[-1]["text"], events[-1]
+        assert events[-2]["state"] == "error" and words in events[-2]["text"] and events[-1]["state"] == "idle", events
 
 
 OFFLINE = ai.AIError("offline", "cannot reach the AI provider.")
@@ -70,9 +75,10 @@ def test_online_without_connection_asks_before_switching():
     assert s2.mode == "online" and s2.pending is None
 
 
-def test_auto_without_connection_says_so():
-    events = run("hi", Session(mode="auto", ai=FakeAI(error=OFFLINE)))
+def test_auto_without_connection_continues_with_the_local_model():
+    events = run("hi", Session(mode="auto", ai=ai.Router(FakeAI(error=OFFLINE), FakeAI(words=("local",)))))
     assert "not connected" in " ".join(e.get("text", "") for e in events) and events[-1]["state"] == "idle"
+    assert "".join(e["text"] for e in events if e["type"] == "delta") == "local"
 
 
 def test_questions_become_buttons_not_text():
@@ -153,7 +159,7 @@ def test_key_command_stores_in_keyring_never_prints_it(home):
 
 def test_terminal_shows_the_answer(monkeypatch):
     monkeypatch.setattr(cli.env_scan, "scan", lambda: {"tools": []})
-    monkeypatch.setattr(cli, "make_ai", lambda s: FakeAI(words=("Sure,", " let's", " plan it.")))
+    monkeypatch.setattr(cli.local, "router", lambda s: ai_router(FakeAI(words=("Sure,", " let's", " plan it."))))
     settings.save(settings.Settings(mode="online"))
     out = CliRunner().invoke(cli.app, [], input="plan a todo app\nexit\n").output
     assert "Sure, let's plan it." in out
@@ -161,7 +167,7 @@ def test_terminal_shows_the_answer(monkeypatch):
 
 def test_web_page_streams_and_keeps_the_conversation_per_connection(monkeypatch):
     fake = FakeAI(words=("A", "B"))
-    monkeypatch.setattr(web, "make_ai", lambda s: fake)
+    monkeypatch.setattr(web.local, "router", lambda s: ai_router(fake))
     with TestClient(web.app).websocket_connect("/ws") as ws:
         ws.send_json({"text": "first", "mode": "online"})
         got = []

@@ -1,3 +1,4 @@
+from stpablo.core.ai import Router
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -85,7 +86,7 @@ def test_lowercase_remember_in_an_answer_stays_visible():
 
 def test_terminal_reopens_the_last_project_and_shows_it_in_the_prompt(monkeypatch):
     monkeypatch.setattr(cli.env_scan, "scan", lambda: {"tools": []})
-    monkeypatch.setattr(cli, "make_ai", lambda s: FakeAI("Noted."))
+    monkeypatch.setattr(cli.local, "router", lambda s: Router(FakeAI("Noted."), None))
     settings.save(settings.Settings(mode="online"))
     out = CliRunner().invoke(cli.app, [], input="new project shop\nremember that [/bold] tags stay text\nhello\nexit\n").output
     assert "will remember: [/bold] tags stay text" in out
@@ -109,7 +110,7 @@ def test_web_projects():
     web_ai = FakeAI("Hi.")
     import pytest
     mp = pytest.MonkeyPatch()
-    mp.setattr(web, "make_ai", lambda s: web_ai)
+    mp.setattr(web.local, "router", lambda s: Router(web_ai, None))
     try:
         with c.websocket_connect("/ws") as ws:
             ws.send_json({"new": "Web App", "mode": "online"})

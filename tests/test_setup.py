@@ -111,7 +111,7 @@ def test_danger_stops_and_others_cannot_set_up(tmp_path):
     events = run(f"set up {repo}", Session())
     assert "found Danger" in texts(events) and Session().pending is None
     assert "computer running it" in texts(run(f"set up {repo}", Session(local=False)))
-    assert "set up" not in texts(run("install numpy", Session(mode="offline")))   # not a folder: ordinary chat
+    assert "safety" not in texts(run("install numpy", Session(mode="offline")))   # not a folder: ordinary chat
 
 
 def test_undo_one_change_and_never_lose_edits(tmp_path):

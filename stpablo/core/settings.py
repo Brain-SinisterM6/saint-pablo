@@ -15,6 +15,8 @@ class Settings(BaseModel):
     models: dict[str, str] = {}           # a model chosen per provider, else the provider's default (core/ai.py)
     custom_url: str | None = None         # base address of an OpenAI-compatible provider ("custom")
     project: str | None = None            # the project the terminal reopens at start (its slug)
+    local_model: str | None = None        # the Ollama model for offline mode; None: the one recommended for this computer
+    ollama_url: str | None = None         # Ollama's address; None: http://127.0.0.1:11434 (this computer)
 
 
 def path() -> Path:

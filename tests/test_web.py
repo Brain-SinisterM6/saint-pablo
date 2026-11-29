@@ -44,4 +44,4 @@ def test_websocket_round_trip_and_bad_mode():
         ws.send_json({"text": "plan a todo app", "mode": "nonsense"})
         events = [ws.receive_json() for _ in range(3)]
     assert events[0]["state"] == "thinking"
-    assert "auto mode" in events[1]["text"]  # unknown mode falls back to auto
+    assert "stpablo key add" in events[1]["text"] and events[2]["state"] == "idle"   # auto: no key, no local model

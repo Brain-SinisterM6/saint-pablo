@@ -45,6 +45,9 @@ def _db():
             project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
             spec TEXT NOT NULL, files TEXT NOT NULL, done TEXT NOT NULL, folder TEXT NOT NULL,
             status TEXT NOT NULL, updated TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS queue (
+            id INTEGER PRIMARY KEY, project TEXT, text TEXT NOT NULL, reason TEXT, at TEXT NOT NULL,
+            done INTEGER NOT NULL DEFAULT 0);
     """)
     try:
         with db:
@@ -141,6 +144,9 @@ def add_message(slug: str, role: str, content: str) -> None:
         if cur.rowcount:
             db.execute("INSERT INTO messages (project_id, role, content, at) SELECT id, ?, ?, ? FROM projects WHERE slug = ?",
                        (role, content, now, slug))
+    if cur.rowcount:
+        from stpablo.core import knowledge   # the session log layer of the knowledge base (spec 5.4)
+        knowledge.add(slug, "session", f"{role}: {content}", "conversation")
 
 
 def history(slug: str, limit: int = 200) -> list[dict]:
@@ -164,6 +170,23 @@ def memory(slug: str) -> str:
         return ""
 
 
+def queue_add(project: str | None, text: str, reason: str) -> None:
+    """A task the local model found too hard, kept for when an online provider is available (spec 5.2, 5.6)."""
+    with _db() as db:
+        db.execute("INSERT INTO queue (project, text, reason, at) VALUES (?, ?, ?, ?)", (project, text, reason, _now()))
+
+
+def queued() -> list[dict]:
+    with _db() as db:
+        return [dict(r) for r in db.execute("SELECT * FROM queue WHERE done = 0 ORDER BY id")]
+
+
+def queue_done(task_id: int | None = None) -> None:
+    """Mark one task done, or all of them (None)."""
+    with _db() as db:
+        db.execute("UPDATE queue SET done = 1 WHERE done = 0" + (" AND id = ?" if task_id else ""), (task_id,) if task_id else ())
+
+
 def remember(slug: str, fact: str) -> bool:
     """Adds one line to memory.md. False when it is empty or already there."""
     fact = " ".join(fact.split()).strip(" .-")[:300]
@@ -173,6 +196,8 @@ def remember(slug: str, fact: str) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
         f.write(f"- {fact} ({datetime.now().strftime('%d %b %Y')})\n")
+    from stpablo.core import knowledge   # the project layer of the knowledge base (spec 5.4)
+    knowledge.add(slug, "project", fact, "memory.md")
     return True
 
 

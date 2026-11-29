@@ -4,7 +4,7 @@ Your offline AI support.
 
 Saint Pablo is a developer assistant built around an AI model that runs on your own computer, so you can get help with your code without sending it anywhere or needing an internet connection.
 
-Status: early development. Offline model support is in progress; until then it can use an online AI provider of your choice.
+Status: early development. It can also use an online AI provider of your choice.
 
 ## Install (Linux and macOS)
 
@@ -53,6 +53,14 @@ stpablo serve      # in your browser at http://127.0.0.1:8080
 ```
 
 Type `help` to see what it can do.
+
+## Offline
+
+1. Install [Ollama](https://ollama.com) (it runs the AI model on your computer).
+2. Download a model once: `stpablo model pull` (St.Pablo picks one that fits your computer's memory; `stpablo model` shows it).
+3. Go offline: `stpablo mode offline`, or type `go offline`. In offline mode nothing is sent over the internet.
+
+Small local models are slower and less capable than online ones. When a task is too big for the local model, it says so and you choose: keep it for later, send that one task online, or try anyway.
 
 ## Development
 

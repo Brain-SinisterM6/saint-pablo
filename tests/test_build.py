@@ -3,9 +3,15 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from stpablo.core import build, conversation, projects
-from stpablo.core.ai import AIError
+from stpablo.core.ai import AIError, Router
 from stpablo.core.conversation import Session
 from stpablo.web import app as web
+
+
+
+def ai_router(provider):
+    """A session's AI with only an online provider (no local model)."""
+    return Router(provider, None)
 
 SPEC = """# Todo App
 Language: JavaScript
@@ -117,8 +123,10 @@ def test_never_overwrites_and_refuses_unsafe_paths_and_other_languages():
     assert "Swift needs a language pack" in texts(events)
 
 
-def test_offline_or_no_key_does_not_start_a_build():
-    assert "week 9" in texts(run("build a todo app", Session(mode="offline", ai=ScriptedAI())))
+def test_offline_builds_with_the_local_model_and_no_key_says_how_to_add_one():
+    online, local_ai = ScriptedAI(), ScriptedAI(SPEC)
+    events = run("build a todo app", Session(mode="offline", ai=Router(online, local_ai)))
+    assert online.calls == [] and any(e.get("text", "").startswith("# Todo App") for e in events)
     assert "stpablo key add" in texts(run("build a todo app", Session(mode="auto", ai=None)))
 
 
@@ -130,13 +138,13 @@ def test_build_it_uses_the_conversation_so_far():
 
 
 def test_web_shows_progress(monkeypatch):
-    monkeypatch.setattr(web, "make_ai", lambda s: ScriptedAI(SPEC))
+    monkeypatch.setattr(web.local, "router", lambda s: ai_router(ScriptedAI(SPEC)))
     client = TestClient(web.app, base_url="http://127.0.0.1:8080", client=("127.0.0.1", 5000))
     with client.websocket_connect("/ws") as ws:
         ws.send_json({"text": "build a todo app", "mode": "online"})
         while (e := ws.receive_json()).get("state") != "idle":
             pass
-        monkeypatch.setattr(web, "make_ai", lambda s: ScriptedAI())   # new provider object per message, as in real use
+        monkeypatch.setattr(web.local, "router", lambda s: ai_router(ScriptedAI()))   # new provider object per message, as in real use
         ws.send_json({"text": "Build it", "mode": "online"})
         seen = []
         while not ((e := ws.receive_json())["type"] == "status" and e["state"] == "idle"):

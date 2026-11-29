@@ -10,8 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from stpablo import __version__
 from starlette.concurrency import iterate_in_threadpool
 
-from stpablo.core import conversation, env_scan, projects, providers, settings
-from stpablo.core.ai import from_settings as make_ai
+from stpablo.core import conversation, env_scan, local, projects, providers, settings
 from stpablo.core.conversation import MODES, Session
 
 STATIC = Path(__file__).parent / "static"
@@ -150,7 +149,7 @@ def reply(text: str, mode: str) -> list[dict]:
 async def chat(ws: WebSocket):
     """One conversation per browser tab: the engine remembers earlier messages, and each tab keeps its own mode (spec 5.3)."""
     await ws.accept()
-    session = Session(name="Saint Pablo", ai=make_ai(settings.load()),
+    session = Session(name="Saint Pablo", ai=local.router(settings.load()),
                       local=_local_problem(ws) is None)   # others may not scan this computer's folders
     try:
         while True:
@@ -162,7 +161,7 @@ async def chat(ws: WebSocket):
             elif "open" in data:
                 text = f"open project {data['open']}" if data["open"] else "close project"
             session.mode = data.get("mode") if data.get("mode") in MODES else "auto"
-            session.ai = make_ai(settings.load())   # picks up a provider added in the form meanwhile
+            session.ai = local.router(settings.load())   # picks up a provider added in the form meanwhile
             # The provider answers piece by piece over the network: run it off the event loop.
             async for event in iterate_in_threadpool(conversation.handle(text, session)):
                 await ws.send_json(event)

@@ -80,6 +80,18 @@ class OpenAICompatible:
         except httpx.TransportError as e:   # reached it, then it was too slow or broke off: retried, or the next provider
             raise AIError("provider", "the AI provider took too long or broke off the answer. Try again in a moment.") from e
 
+    def chat(self, messages: list[dict], tools: list[dict]) -> dict:
+        """One whole reply (not streamed) that may ask for tools: {"content", "tool_calls"?}."""
+        try:
+            r = self.client.post(f"{self.url}/chat/completions", json={"model": self.model, "messages": messages, "tools": tools})
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            raise AIError("offline", "cannot reach the AI provider. Check your internet connection.") from e
+        except httpx.TransportError as e:
+            raise AIError("provider", "the AI provider took too long or broke off the answer. Try again in a moment.") from e
+        if r.status_code != 200:
+            raise AIError.from_status(r.status_code, r.text[:300])
+        return r.json()["choices"][0]["message"]
+
     def models(self) -> list[str]:
         try:
             r = self.client.get(f"{self.url}/models")
@@ -172,3 +184,124 @@ def from_settings(s) -> "AIProvider | None":
     if not chain or chain[0][0] != s.provider:
         return None   # the chosen provider lost its key: say "not set up" rather than quietly use another
     return chain[0][1] if len(chain) == 1 else Fallback(chain)
+
+
+TOO_HARD_RULE = ("You are a small model running on the user's own computer. If the request needs more than you can do "
+                 "reliably (a large or multi-file program, a complex algorithm, security-critical code, a long document), "
+                 "reply with only one line: TOO_HARD: <the reason in a few words>. Otherwise answer normally.")
+
+
+class Router:
+    """Chooses the AI for the session's mode (spec 5.3): online uses the user's provider, offline only the local model
+    (nothing leaves the computer), auto the provider and the local model when there is no connection.
+    The local model can say a task is too hard for it (spec 5.6): `hard` then holds its reason.
+    `once` overrides the mode for one task: "online" (go online for this task) or "anyway" (local, no too-hard check)."""
+    def __init__(self, online: "AIProvider | None", local: "AIProvider | None"):
+        self.online, self.local = online, local
+        self.mode, self.once, self.hard, self._note = "auto", None, None, None
+        self.workspace = None   # the open project's folder: the local model may read it through MCP tools (stpablo.core.mcp)
+
+    @property
+    def note(self) -> str | None:
+        return self._note or getattr(self.online, "note", None)
+
+    @note.setter
+    def note(self, value: str | None) -> None:
+        self._note = value
+        if hasattr(self.online, "note"):
+            self.online.note = value
+
+    def ready(self) -> bool:
+        return self.online is not None if (self.once or self.mode) == "online" else True
+
+    def stream(self, messages: list[dict]) -> Iterator[str]:
+        mode = self.once or self.mode
+        if mode == "online" or (mode == "auto" and self.online is not None):
+            if self.online is None:
+                raise AIError("no_key", "no online AI provider is set up. Add one with `stpablo key add`.")
+            started = False
+            try:
+                for piece in self.online.stream(messages):
+                    started = True
+                    yield piece
+                return
+            except AIError as e:
+                if mode != "auto" or started or e.kind != "offline":
+                    raise
+                self.note = "St.Pablo is not connected, so auto mode continues with the local model."
+        yield from self._local(messages, check=mode != "anyway", no_key=mode == "auto" and self.online is None)
+
+    def _local(self, messages: list[dict], check: bool, no_key: bool) -> Iterator[str]:
+        if self.local is None:
+            raise AIError("no_local", "the local model is not set up. Run: stpablo model pull")
+        if check:   # the rule goes in the system message, where the small model follows it best
+            messages = [dict(m) for m in messages]
+            system = next((m for m in messages if m["role"] == "system"), None)
+            if system:
+                system["content"] += "\n\n" + TOO_HARD_RULE
+            else:
+                messages.insert(0, {"role": "system", "content": TOO_HARD_RULE})
+        head, decided = "", not check
+        try:
+            for piece in self._pieces(messages):
+                if decided:
+                    yield piece
+                    continue
+                head += piece
+                start = head.lstrip().lstrip("*`").upper()
+                if start.startswith("TOO_HARD") or (len(start) < 9 and "TOO_HARD".startswith(start)):
+                    continue   # maybe the too-hard line: read it whole before deciding
+                decided = True
+                yield head
+            if not decided and head.lstrip().lstrip("*`").upper().startswith("TOO_HARD"):
+                self.hard = head.split(":", 1)[1].strip().strip("*` ").splitlines()[0] if ":" in head else "no reason given"
+                raise AIError("too_hard", f"the local model says this task is too big for it ({self.hard}).")
+            if not decided and head:
+                yield head
+        except AIError as e:
+            if e.kind == "offline":   # nothing answers on Ollama's address
+                from stpablo.core.local import INSTALL
+                raise AIError("no_local", ("no AI is available: add an online provider with `stpablo key add`, or "
+                                           if no_key else "the local model is not running. ") + INSTALL) from e
+            if e.kind == "model":
+                raise AIError("model", f"the local model {getattr(self.local, 'model', '')} is not downloaded yet. Run: stpablo model pull") from e
+            raise
+
+    TOOL_ROUNDS = 4
+
+    def _pieces(self, messages: list[dict]) -> Iterator[str]:
+        """The local answer. With a project folder, the model may first call read-only tools (files, git, sqlite)."""
+        if not self.workspace or not hasattr(self.local, "chat"):
+            yield from self.local.stream(messages)
+            return
+        from stpablo.core.mcp import pool
+        root = self.workspace
+        try:
+            tools = pool.tools(root)
+        except Exception:   # a tool server that does not start must not stop the answer
+            tools = []
+        messages = list(messages)
+        for _ in range(self.TOOL_ROUNDS if tools else 0):
+            try:
+                reply = self.local.chat(messages, tools)
+            except AIError as e:
+                if e.kind in ("offline", "model"):
+                    raise
+                break   # e.g. a model without tool support: answer without tools
+            calls = reply.get("tool_calls") or []
+            if not calls:
+                if reply.get("content"):
+                    yield reply["content"]
+                    return
+                break
+            messages.append({"role": "assistant", "content": reply.get("content") or "", "tool_calls": calls})
+            for c in calls:
+                fn = c.get("function", {})
+                try:
+                    args = fn.get("arguments") or {}
+                    args = json.loads(args) if isinstance(args, str) else args
+                except ValueError:
+                    args = {}
+                messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "name": fn.get("name", ""),
+                                 "content": pool.call(root, fn.get("name", ""), args if isinstance(args, dict) else {})[:8000]})
+        yield from self.local.stream(messages)
