@@ -56,9 +56,12 @@ Type `help` to see what it can do.
 
 ## Offline
 
+On Linux and macOS, `./install.sh` offers to set this up at the end (Ollama, then the AI model); just answer yes. Otherwise:
+
 1. Install [Ollama](https://ollama.com) (it runs the AI model on your computer).
 2. Download a model once: `stpablo model pull` (St.Pablo picks one that fits your computer's memory; `stpablo model` shows it).
-3. Go offline: `stpablo mode offline`, or type `go offline`. In offline mode nothing is sent over the internet.
+
+Then go offline: `stpablo mode offline`, or type `go offline`. In offline mode nothing is sent over the internet.
 
 Small local models are slower and less capable than online ones. When a task is too big for the local model, it says so and you choose: keep it for later, send that one task online, or try anyway.
 
